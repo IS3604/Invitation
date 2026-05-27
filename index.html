@@ -98,8 +98,12 @@
   .bg-image {
     position: fixed; inset: 0; z-index: -1;
     background-size: cover; background-position: center;
-    animation: kenBurns 30s ease-in-out infinite;
-    will-change: transform;
+  }
+  @media (min-width: 769px) and (prefers-reduced-motion: no-preference) {
+    .bg-image {
+      animation: kenBurns 30s ease-in-out infinite;
+      will-change: transform;
+    }
   }
   .bg-image::after {
     content: '';
@@ -142,8 +146,12 @@
     inset: 0;
     background-size: cover;
     background-position: center 20%;
-    animation: heroZoom 20s ease-in-out infinite;
-    will-change: transform;
+  }
+  @media (min-width: 769px) and (prefers-reduced-motion: no-preference) {
+    .hero-photo-bg.has-video {
+      animation: heroZoom 20s ease-in-out infinite;
+      will-change: transform;
+    }
   }
 
   /* Rich dark gradient — darkest at bottom so names pop, lighter in middle to hint photo */
@@ -203,6 +211,23 @@
 
   @media (max-width: 640px) {
     .hero-glass-panel { padding: 32px 20px; }
+  }
+
+  /* Lighter effects on phones — prevents Safari tab crashes */
+  @media (max-width: 768px), (prefers-reduced-motion: reduce) {
+    .blur-reveal,
+    .hero-glass-panel,
+    .glass-card {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+    .hero-glass-panel {
+      background: rgba(20, 8, 4, 0.72);
+    }
+    .bokeh-wrap,
+    .orb,
+    .sparkle { display: none; }
+    .bg-image { animation: none !important; }
   }
 
   /* ════════════════════════════════════════
@@ -394,7 +419,7 @@
 <!-- ═══ ENTRY LAYER ═══ -->
 <div class="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden entry-layer" id="entry-layer">
   <div class="absolute inset-0 bg-cover bg-center" id="entry-bg-img">
-    <video class="bg-video" id="entry-bg-video" autoplay muted loop playsinline preload="auto">
+    <video class="bg-video" id="bg-video" autoplay muted loop playsinline preload="metadata" poster="images/hero.jpg">
       <source src="2896138-hd_1920_1080_24fps.mp4" type="video/mp4" />
     </video>
     <div class="absolute inset-0 blur-reveal bg-cream-bg/20 h-full w-full"></div>
@@ -438,11 +463,7 @@
     <section class="hero-photo-section min-h-screen flex items-center justify-center px-6 py-24 reveal-stagger" id="hero-section">
 
       <!-- Photo background for hero only -->
-      <div class="hero-photo-bg" id="hero-photo-bg">
-        <video class="bg-video" id="hero-bg-video" autoplay muted loop playsinline preload="auto">
-          <source src="2896138-hd_1920_1080_24fps.mp4" type="video/mp4" />
-        </video>
-      </div>
+      <div class="hero-photo-bg" id="hero-photo-bg"></div>
 
       <!-- Layered overlays for depth & readability -->
       <div class="hero-overlay-gradient"></div>
@@ -631,18 +652,57 @@
 <script>
   const HERO_SRC = 'images/hero.jpg';
   const BG_SRC = 'images/couple.jpg';
+  const VIDEO_SRC = '2896138-hd_1920_1080_24fps.mp4';
+
+  // One video only — two 1080p streams crash mobile Safari
+  const prefersVideo = window.matchMedia(
+    '(min-width: 769px) and (prefers-reduced-motion: no-preference)'
+  ).matches && !(navigator.connection && navigator.connection.saveData);
 
   function applyBg() {
     const url = `url('${BG_SRC}')`;
-    document.getElementById('main-bg-img').style.backgroundImage   = url;
+    const heroUrl = `url('${HERO_SRC}')`;
+    document.getElementById('main-bg-img').style.backgroundImage = url;
     document.getElementById('couple-photo-bg').style.backgroundImage = url;
-    // Keep entry + hero as video backgrounds when present
-    const entryVideo = document.getElementById('entry-bg-video');
-    const heroVideo  = document.getElementById('hero-bg-video');
-    if (!entryVideo) document.getElementById('entry-bg-img').style.backgroundImage = url;
-    if (!heroVideo) document.getElementById('hero-photo-bg').style.backgroundImage = `url('${HERO_SRC}')`;
     document.getElementById('couple-img').src = BG_SRC;
+
+    const video = document.getElementById('bg-video');
+    const entryBg = document.getElementById('entry-bg-img');
+    const heroBg = document.getElementById('hero-photo-bg');
+
+    if (!prefersVideo || !video) {
+      if (video) {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        video.style.display = 'none';
+      }
+      entryBg.style.backgroundImage = heroUrl;
+      heroBg.style.backgroundImage = heroUrl;
+      return;
+    }
+
+    entryBg.style.backgroundImage = 'none';
+    heroBg.style.backgroundImage = 'none';
+    heroBg.classList.add('has-video');
+    video.style.display = 'block';
+    const play = () => video.play().catch(() => {});
+    if (video.readyState >= 2) play();
+    else video.addEventListener('loadeddata', play, { once: true });
   }
+
+  function moveVideoToHero() {
+    if (!prefersVideo) return;
+    const video = document.getElementById('bg-video');
+    const heroBg = document.getElementById('hero-photo-bg');
+    const entryBg = document.getElementById('entry-bg-img');
+    if (!video || !heroBg || heroBg.contains(video)) return;
+    entryBg.style.backgroundImage = `url('${HERO_SRC}')`;
+    video.pause();
+    heroBg.appendChild(video);
+    video.play().catch(() => {});
+  }
+
   applyBg();
 
   // ── RSVP (frontend-only): prevent navigation & show popup ──
@@ -693,6 +753,7 @@
     envelope.onclick = null;
     envelope.classList.add('open');
     setTimeout(() => {
+      moveVideoToHero();
       entryLayer.classList.add('cleared');
       setTimeout(() => {
         entryLayer.classList.add('entry-fade-out');
@@ -702,6 +763,7 @@
           document.body.style.overflowY = 'auto';
           document.querySelector('.reveal-main').classList.add('active');
           revealOnScroll();
+          handleCreamWash();
         }, 1000);
       }, 500);
     }, 1200);
@@ -713,9 +775,20 @@
       if (el.getBoundingClientRect().top < window.innerHeight - 120) el.classList.add('active');
     });
   }
+  let scrollTicking = false;
+  function onScroll() {
+    if (scrollTicking) return;
+    scrollTicking = true;
+    requestAnimationFrame(() => {
+      revealOnScroll();
+      handleCreamWash();
+      scrollTicking = false;
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     document.body.style.overflowY = 'hidden';
-    window.addEventListener('scroll', () => { revealOnScroll(); handleCreamWash(); });
+    window.addEventListener('scroll', onScroll, { passive: true });
   });
 </script>
 </body>
